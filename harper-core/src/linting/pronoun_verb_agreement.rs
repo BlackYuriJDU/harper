@@ -29,6 +29,23 @@ static SUBJUNCTIVE: &[&str] = &[
 static DITRANSITIVE: &[&str] = &[
     "give", "gave", "given", "gives", "giving", "lose", "lost", "loses", "losing",
 ];
+/// Plural nouns for people that are also third-person singular verbs, as in "we kids".
+static PEOPLE: &[&str] = &[
+    "adults",
+    "cooks",
+    "doctors",
+    "fools",
+    "guards",
+    "guides",
+    "hosts",
+    "judges",
+    "kids",
+    "nurses",
+    "parents",
+    "pilots",
+    "scouts",
+    "volunteers",
+];
 
 pub struct PronounVerbAgreement<D> {
     expr: FirstMatchOf,
@@ -209,6 +226,18 @@ impl<D: Dictionary> ExprLinter for PronounVerbAgreement<D> {
             if is_exempt {
                 return None;
             }
+        }
+
+        // "We kids didn't know": the noun says who "we" are, and the real verb comes after it.
+        if pron_tok
+            .get_ch(src)
+            .eq_any_ignore_ascii_case_str(&["we", "you"])
+            && verb_tok.get_ch(src).eq_any_ignore_ascii_case_str(PEOPLE)
+            && let Some((_, [ws_tok, next_word_tok, ..])) = ctx
+            && ws_tok.kind.is_whitespace()
+            && next_word_tok.kind.is_verb()
+        {
+            return None;
         }
 
         let verb_span = verb_tok.span;
@@ -559,5 +588,42 @@ mod lints {
     #[test]
     fn dont_flag_she_learnt() {
         assert_no_lints("She learnt to swim.", test_linter());
+    }
+
+    #[test]
+    fn dont_flag_5234_we_kids() {
+        assert_no_lints("we kids didn’t know the water was dangerous", test_linter());
+    }
+
+    #[test]
+    fn dont_flag_5234_other_people() {
+        assert_no_lints(
+            "We adults should know better. We cooks take pride in our work. We guards watched the entrance. We fools believed every word he said. We volunteers arrived early. We parents worry too much. We hosts made everyone feel welcome.",
+            test_linter(),
+        );
+    }
+
+    #[test]
+    fn dont_flag_you_kids() {
+        assert_no_lints("You kids should go home.", test_linter());
+    }
+
+    #[test]
+    fn fixes_we_cooks_the_dinner() {
+        assert_suggestion_result("We cooks the dinner.", test_linter(), "We cook the dinner.");
+    }
+
+    #[test]
+    fn fixes_you_guards_the_door() {
+        assert_suggestion_result("You guards the door.", test_linter(), "You guard the door.");
+    }
+
+    #[test]
+    fn fixes_they_guards() {
+        assert_suggestion_result(
+            "They guards watched areas.",
+            test_linter(),
+            "They guard watched areas.",
+        );
     }
 }
